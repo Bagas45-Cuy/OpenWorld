@@ -1,0 +1,804 @@
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualUser = game:GetService("VirtualUser")
+local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Hapus GUI lama jika ada agar tidak menumpuk
+if PlayerGui:FindFirstChild("BagasHubOpenWorldGUI") then
+    PlayerGui.BagasHubOpenWorldGUI:Destroy()
+end
+
+--------------------------------------------------------------------------------
+-- KONFIGURASI ITEM COLLECTOR & NOCLIP
+--------------------------------------------------------------------------------
+
+local targetKeywords = {
+    "wood",
+    "stick",
+    "stone",
+    "rock",
+    "flax"
+}
+
+local ignoreKeywords = {
+    "tree",
+    "trunk",
+    "leaves",
+    "boulder",
+    "pohon"
+}
+
+local requirementBlacklist = {
+    "require",
+    "need",
+    "level",
+    "locked",
+    "full",
+    "butuh",
+    "terkunci"
+}
+
+local MAX_DETECTION_DISTANCE = 5000
+local autoFarmActive = false
+local isProcessing = false
+local isInfRangeActive = false
+
+-- Variabel Noclip System
+local isNoclipActive = false
+local NoclipLoop = nil
+local originalCanCollide = {}
+
+--------------------------------------------------------------------------------
+-- 1. MEMBUAT GUI UTAMA
+--------------------------------------------------------------------------------
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "BagasHubOpenWorldGUI"
+ScreenGui.Parent = PlayerGui
+ScreenGui.ResetOnSpawn = false
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 240, 0, 395)
+MainFrame.Position = UDim2.new(0.35, 0, 0.2, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 28, 45) -- Biru Gelap
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local UICornerMain = Instance.new("UICorner")
+UICornerMain.CornerRadius = UDim.new(0, 8)
+UICornerMain.Parent = MainFrame
+
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(30, 58, 138)
+UIStroke.Thickness = 1.5
+UIStroke.Parent = MainFrame
+
+-- Title Bar
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 32)
+TitleBar.BackgroundColor3 = Color3.fromRGB(28, 48, 80)
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = MainFrame
+
+local UICornerTitle = Instance.new("UICorner")
+UICornerTitle.CornerRadius = UDim.new(0, 8)
+UICornerTitle.Parent = TitleBar
+
+local TitlePatch = Instance.new("Frame")
+TitlePatch.Size = UDim2.new(1, 0, 0, 10)
+TitlePatch.Position = UDim2.new(0, 0, 1, -10)
+TitlePatch.BackgroundColor3 = Color3.fromRGB(28, 48, 80)
+TitlePatch.BorderSizePixel = 0
+TitlePatch.Parent = TitleBar
+
+local TitleText = Instance.new("TextLabel")
+TitleText.Size = UDim2.new(1, -60, 1, 0)
+TitleText.Position = UDim2.new(0, 10, 0, 0)
+TitleText.BackgroundTransparency = 1
+TitleText.Text = "BagasHub / Open World"
+TitleText.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleText.TextSize = 11
+TitleText.Font = Enum.Font.GothamBold
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+TitleText.Parent = TitleBar
+
+-- Close Button (X)
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 22, 0, 22)
+CloseBtn.Position = UDim2.new(1, -26, 0.5, -11)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(210, 50, 50)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.TextSize = 11
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.Parent = TitleBar
+
+local UICornerClose = Instance.new("UICorner")
+UICornerClose.CornerRadius = UDim.new(0, 4)
+UICornerClose.Parent = CloseBtn
+
+-- Minimize Button (-)
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Size = UDim2.new(0, 22, 0, 22)
+MinimizeBtn.Position = UDim2.new(1, -52, 0.5, -11)
+MinimizeBtn.BackgroundColor3 = Color3.fromRGB(45, 70, 105)
+MinimizeBtn.Text = "-"
+MinimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinimizeBtn.TextSize = 12
+MinimizeBtn.Font = Enum.Font.GothamBold
+MinimizeBtn.Parent = TitleBar
+
+local UICornerMin = Instance.new("UICorner")
+UICornerMin.CornerRadius = UDim.new(0, 4)
+UICornerMin.Parent = MinimizeBtn
+
+-- Content Frame
+local ContentFrame = Instance.new("Frame")
+ContentFrame.Size = UDim2.new(1, 0, 1, -32)
+ContentFrame.Position = UDim2.new(0, 0, 0, 32)
+ContentFrame.BackgroundTransparency = 1
+ContentFrame.Parent = MainFrame
+
+--------------------------------------------------------------------------------
+-- KOMPONEN KONTEN GUI
+--------------------------------------------------------------------------------
+
+-- 1. Speed Box
+local SpeedFrame = Instance.new("Frame")
+SpeedFrame.Size = UDim2.new(0, 210, 0, 28)
+SpeedFrame.Position = UDim2.new(0.5, -105, 0, 8)
+SpeedFrame.BackgroundTransparency = 1
+SpeedFrame.Parent = ContentFrame
+
+local SpeedLabel = Instance.new("TextLabel")
+SpeedLabel.Size = UDim2.new(0, 100, 1, 0)
+SpeedLabel.Position = UDim2.new(0, 0, 0, 0)
+SpeedLabel.BackgroundTransparency = 1
+SpeedLabel.Text = "Walkspeed:"
+SpeedLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedLabel.TextSize = 11
+SpeedLabel.Font = Enum.Font.GothamBold
+SpeedLabel.TextXAlignment = Enum.TextXAlignment.Left
+SpeedLabel.Parent = SpeedFrame
+
+local SpeedBox = Instance.new("TextBox")
+SpeedBox.Size = UDim2.new(0, 100, 1, 0)
+SpeedBox.Position = UDim2.new(1, -100, 0, 0)
+SpeedBox.BackgroundColor3 = Color3.fromRGB(30, 45, 70)
+SpeedBox.Text = "16"
+SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedBox.TextSize = 12
+SpeedBox.Font = Enum.Font.GothamBold
+SpeedBox.PlaceholderText = "Kecepatan..."
+SpeedBox.ClearTextOnFocus = false
+SpeedBox.Parent = SpeedFrame
+
+local UICornerBox = Instance.new("UICorner")
+UICornerBox.CornerRadius = UDim.new(0, 6)
+UICornerBox.Parent = SpeedBox
+
+-- 2. Random Explore
+local TogglePatrolBtn = Instance.new("TextButton")
+TogglePatrolBtn.Size = UDim2.new(0, 210, 0, 30)
+TogglePatrolBtn.Position = UDim2.new(0.5, -105, 0, 42)
+TogglePatrolBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+TogglePatrolBtn.Text = "RANDOM EXPLORE: OFF"
+TogglePatrolBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+TogglePatrolBtn.TextSize = 10
+TogglePatrolBtn.Font = Enum.Font.GothamBold
+TogglePatrolBtn.Parent = ContentFrame
+
+local UICornerP = Instance.new("UICorner")
+UICornerP.CornerRadius = UDim.new(0, 6)
+UICornerP.Parent = TogglePatrolBtn
+
+-- 3. Auto Refresh World
+local ToggleFlushBtn = Instance.new("TextButton")
+ToggleFlushBtn.Size = UDim2.new(0, 210, 0, 30)
+ToggleFlushBtn.Position = UDim2.new(0.5, -105, 0, 78)
+ToggleFlushBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+ToggleFlushBtn.Text = "AUTO REFRESH WORLD: OFF"
+ToggleFlushBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleFlushBtn.TextSize = 10
+ToggleFlushBtn.Font = Enum.Font.GothamBold
+ToggleFlushBtn.Parent = ContentFrame
+
+local UICornerF = Instance.new("UICorner")
+UICornerF.CornerRadius = UDim.new(0, 6)
+UICornerF.Parent = ToggleFlushBtn
+
+-- 4. Forced World Refresh (1X)
+local OnceFlushBtn = Instance.new("TextButton")
+OnceFlushBtn.Size = UDim2.new(0, 210, 0, 28)
+OnceFlushBtn.Position = UDim2.new(0.5, -105, 0, 114)
+OnceFlushBtn.BackgroundColor3 = Color3.fromRGB(35, 90, 160)
+OnceFlushBtn.Text = "FORCED WORLD REFRESH (1X)"
+OnceFlushBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+OnceFlushBtn.TextSize = 10
+OnceFlushBtn.Font = Enum.Font.GothamBold
+OnceFlushBtn.Parent = ContentFrame
+
+local UICornerO = Instance.new("UICorner")
+UICornerO.CornerRadius = UDim.new(0, 6)
+UICornerO.Parent = OnceFlushBtn
+
+-- 5. Auto Collect Button
+local AutoBtn = Instance.new("TextButton")
+AutoBtn.Size = UDim2.new(0, 210, 0, 30)
+AutoBtn.Position = UDim2.new(0.5, -105, 0, 148)
+AutoBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+AutoBtn.Text = "AUTO COLLECT: OFF"
+AutoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+AutoBtn.TextSize = 10
+AutoBtn.Font = Enum.Font.GothamBold
+AutoBtn.Parent = ContentFrame
+
+local AutoBtnCorner = Instance.new("UICorner")
+AutoBtnCorner.CornerRadius = UDim.new(0, 6)
+AutoBtnCorner.Parent = AutoBtn
+
+-- 6. Manual Scan & Collect (Key: F)
+local SingleBtn = Instance.new("TextButton")
+SingleBtn.Size = UDim2.new(0, 210, 0, 28)
+SingleBtn.Position = UDim2.new(0.5, -105, 0, 184)
+SingleBtn.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+SingleBtn.Text = "SCAN & COLLECT (KEY: F)"
+SingleBtn.TextColor3 = Color3.fromRGB(226, 232, 240)
+SingleBtn.TextSize = 10
+SingleBtn.Font = Enum.Font.GothamBold
+SingleBtn.Parent = ContentFrame
+
+local SingleBtnCorner = Instance.new("UICorner")
+SingleBtnCorner.CornerRadius = UDim.new(0, 6)
+SingleBtnCorner.Parent = SingleBtn
+
+-- 7. Infinity Proximity Range Toggle
+local ToggleInfRangeBtn = Instance.new("TextButton")
+ToggleInfRangeBtn.Size = UDim2.new(0, 210, 0, 30)
+ToggleInfRangeBtn.Position = UDim2.new(0.5, -105, 0, 218)
+ToggleInfRangeBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+ToggleInfRangeBtn.Text = "INF PROXIMITY RANGE: OFF"
+ToggleInfRangeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleInfRangeBtn.TextSize = 10
+ToggleInfRangeBtn.Font = Enum.Font.GothamBold
+ToggleInfRangeBtn.Parent = ContentFrame
+
+local UICornerInf = Instance.new("UICorner")
+UICornerInf.CornerRadius = UDim.new(0, 6)
+UICornerInf.Parent = ToggleInfRangeBtn
+
+-- 8. Noclip Toggle
+local ToggleNoclipBtn = Instance.new("TextButton")
+ToggleNoclipBtn.Size = UDim2.new(0, 210, 0, 30)
+ToggleNoclipBtn.Position = UDim2.new(0.5, -105, 0, 254)
+ToggleNoclipBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+ToggleNoclipBtn.Text = "NOCLIP: OFF"
+ToggleNoclipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleNoclipBtn.TextSize = 10
+ToggleNoclipBtn.Font = Enum.Font.GothamBold
+ToggleNoclipBtn.Parent = ContentFrame
+
+local UICornerNoclip = Instance.new("UICorner")
+UICornerNoclip.CornerRadius = UDim.new(0, 6)
+UICornerNoclip.Parent = ToggleNoclipBtn
+
+-- Status Label Collector
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(0, 210, 0, 20)
+StatusLabel.Position = UDim2.new(0.5, -105, 0, 290)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = "Status: Idle"
+StatusLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
+StatusLabel.TextSize = 11
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Center
+StatusLabel.Parent = ContentFrame
+
+--------------------------------------------------------------------------------
+-- FUNGSI NOCLIP (ON / OFF)
+--------------------------------------------------------------------------------
+
+local function noclip()
+    isNoclipActive = true
+    originalCanCollide = {}
+
+    local char = LocalPlayer.Character
+    if char then
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                originalCanCollide[part] = part.CanCollide
+            end
+        end
+    end
+
+    if not NoclipLoop then
+        NoclipLoop = RunService.Stepped:Connect(function()
+            local currentChar = LocalPlayer.Character
+            if currentChar then
+                for _, part in ipairs(currentChar:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+    end
+end
+
+local function clip()
+    isNoclipActive = false
+
+    if NoclipLoop then
+        NoclipLoop:Disconnect()
+        NoclipLoop = nil
+    end
+
+    for part, status in pairs(originalCanCollide) do
+        if part and part.Parent then
+            part.CanCollide = status
+        end
+    end
+
+    originalCanCollide = {}
+end
+
+--------------------------------------------------------------------------------
+-- FUNGSI INTERAKSI & SCRIPT LOGIC
+--------------------------------------------------------------------------------
+
+-- Minimize & Close System
+local isMinimized = false
+MinimizeBtn.MouseButton1Click:Connect(function()
+    isMinimized = not isMinimized
+    if isMinimized then
+        MainFrame.Size = UDim2.new(0, 240, 0, 32)
+        ContentFrame.Visible = false
+        MinimizeBtn.Text = "+"
+    else
+        MainFrame.Size = UDim2.new(0, 240, 0, 395)
+        ContentFrame.Visible = true
+        MinimizeBtn.Text = "-"
+    end
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    autoFarmActive = false
+    isExploreActive = false
+    isFlushActive = false
+    clip() -- Matikan Noclip jika GUI ditutup
+    ScreenGui:Destroy()
+end)
+
+-- WalkSpeed Handler
+SpeedBox.FocusLost:Connect(function()
+    local newSpeed = tonumber(SpeedBox.Text)
+    if newSpeed then
+        local character = LocalPlayer.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = newSpeed
+        end
+    end
+end)
+
+LocalPlayer.CharacterAdded:Connect(function(character)
+    local humanoid = character:WaitForChild("Humanoid")
+    local newSpeed = tonumber(SpeedBox.Text)
+    if newSpeed then
+        humanoid.WalkSpeed = newSpeed
+    end
+
+    -- Reset status Noclip jika karakter respawn
+    if isNoclipActive then
+        clip()
+        noclip()
+    end
+end)
+
+-- Random Explore Handler
+local isExploreActive = false
+local currentTargetPos = nil
+local limitBoundary = 1800
+local lastPosition = nil
+local lastCheckTime = os.clock()
+
+local function getRandomSafePosition(currentPos)
+    local randomX = math.clamp(currentPos.X + math.random(-400, 400), -limitBoundary, limitBoundary)
+    local randomZ = math.clamp(currentPos.Z + math.random(-400, 400), -limitBoundary, limitBoundary)
+    
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+    raycastParams.FilterDescendantsInstances = {LocalPlayer.Character}
+    
+    local rayOrigin = Vector3.new(randomX, 300, randomZ)
+    local rayResult = workspace:Raycast(rayOrigin, Vector3.new(0, -500, 0), raycastParams)
+    
+    if rayResult then
+        return rayResult.Position
+    else
+        return Vector3.new(randomX, currentPos.Y, randomZ)
+    end
+end
+
+TogglePatrolBtn.MouseButton1Click:Connect(function()
+    isExploreActive = not isExploreActive
+    if isExploreActive then
+        TogglePatrolBtn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
+        TogglePatrolBtn.Text = "RANDOM EXPLORE: ON"
+        
+        local character = LocalPlayer.Character
+        local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+        if rootPart then
+            currentTargetPos = getRandomSafePosition(rootPart.Position)
+            lastPosition = rootPart.Position
+            lastCheckTime = os.clock()
+        end
+    else
+        TogglePatrolBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        TogglePatrolBtn.Text = "RANDOM EXPLORE: OFF"
+        currentTargetPos = nil
+        local character = LocalPlayer.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid:Move(Vector3.new(0, 0, 0), true)
+        end
+    end
+end)
+
+-- World Refresh Handler
+local isFlushActive = false
+
+ToggleFlushBtn.MouseButton1Click:Connect(function()
+    isFlushActive = not isFlushActive
+    if isFlushActive then
+        ToggleFlushBtn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
+        ToggleFlushBtn.Text = "AUTO REFRESH WORLD: ON"
+    else
+        ToggleFlushBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        ToggleFlushBtn.Text = "AUTO REFRESH WORLD: OFF"
+    end
+end)
+
+OnceFlushBtn.MouseButton1Click:Connect(function()
+    pcall(function()
+        local remote = ReplicatedStorage:WaitForChild("RequestWorldFlush", 2)
+        if remote then
+            remote:FireServer()
+        end
+    end)
+end)
+
+--------------------------------------------------------------------------------
+-- ITEM COLLECTOR & PROXIMITY SYSTEM
+--------------------------------------------------------------------------------
+
+local function isIgnoredObject(objectName)
+    local lowerName = string.lower(objectName)
+    for _, ignore in ipairs(ignoreKeywords) do
+        if string.find(lowerName, ignore) then
+            return true
+        end
+    end
+    return false
+end
+
+local function matchesTarget(objectName)
+    local lowerName = string.lower(objectName)
+    if isIgnoredObject(lowerName) then return false end
+
+    for _, keyword in ipairs(targetKeywords) do
+        if string.find(lowerName, keyword) then
+            return true
+        end
+    end
+    return false
+end
+
+local function isValidPrompt(prompt)
+    if not prompt or not prompt.Enabled then return false end
+
+    local actionText = string.lower(prompt.ActionText or "")
+    local objectText = string.lower(prompt.ObjectText or "")
+
+    for _, keyword in ipairs(requirementBlacklist) do
+        if string.find(actionText, keyword) or string.find(objectText, keyword) then
+            return false
+        end
+    end
+
+    return true
+end
+
+local function isPickableItem(object)
+    if not matchesTarget(object.Name) then return false end
+
+    local prompt = object:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local clickDetector = object:FindFirstChildWhichIsA("ClickDetector", true)
+
+    if prompt then
+        return isValidPrompt(prompt)
+    elseif clickDetector then
+        return true
+    end
+
+    return false
+end
+
+local function getObjectPart(object)
+    if object:IsA("BasePart") then
+        return object
+    elseif object:IsA("Model") then
+        return object.PrimaryPart or object:FindFirstChildWhichIsA("BasePart", true)
+    else
+        return object:FindFirstChildWhichIsA("BasePart", true)
+    end
+end
+
+local function scanValidItems()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    
+    local rootPart = char:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return nil end
+
+    local closestItem = nil
+    local shortestDistance = MAX_DETECTION_DISTANCE
+
+    local function scanDirectory(parent)
+        for _, object in ipairs(parent:GetChildren()) do
+            if not object:IsDescendantOf(char) then
+                if isPickableItem(object) then
+                    local itemPart = getObjectPart(object)
+                    if itemPart then
+                        local distance = (rootPart.Position - itemPart.Position).Magnitude
+                        if distance < shortestDistance then
+                            shortestDistance = distance
+                            closestItem = {
+                                Object = object,
+                                Part = itemPart,
+                                Distance = math.floor(distance)
+                            }
+                        end
+                    end
+                end
+
+                if #object:GetChildren() > 0 and not object:IsA("Tool") then
+                    scanDirectory(object)
+                end
+            end
+        end
+    end
+
+    scanDirectory(workspace)
+    return closestItem
+end
+
+local function interactWithItem(itemObject)
+    local prompt = itemObject:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local clickDetector = itemObject:FindFirstChildWhichIsA("ClickDetector", true)
+
+    if prompt then
+        if fireproximityprompt then
+            fireproximityprompt(prompt)
+        else
+            prompt:InputHoldBegin()
+            task.wait(0.01)
+            prompt:InputHoldEnd()
+        end
+        return
+    elseif clickDetector then
+        if fireclickdetector then
+            fireclickdetector(clickDetector)
+        end
+        return
+    end
+
+    VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+    task.wait(0.05)
+    VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+end
+
+local function processNearestItem(statusLabel)
+    if isProcessing then return end
+    isProcessing = true
+
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local rootPart = char:FindFirstChild("HumanoidRootPart")
+
+    if not rootPart then 
+        isProcessing = false
+        return 
+    end
+
+    local itemData = scanValidItems()
+
+    if itemData and itemData.Part then
+        if statusLabel then
+            statusLabel.Text = "Target: " .. itemData.Object.Name
+        end
+
+        local targetCFrame = CFrame.new(itemData.Part.Position + Vector3.new(0, 2.5, 0))
+        
+        if char.PivotTo then
+            char:PivotTo(targetCFrame)
+        else
+            rootPart.CFrame = targetCFrame
+        end
+
+        task.wait(0.15)
+        interactWithItem(itemData.Object)
+        task.wait(0.1)
+    else
+        if statusLabel then
+            statusLabel.Text = "Status: No Valid Items"
+        end
+    end
+
+    isProcessing = false
+end
+
+-- Toggle Handlers (Collector, Inf Range, Noclip)
+AutoBtn.MouseButton1Click:Connect(function()
+    autoFarmActive = not autoFarmActive
+    if autoFarmActive then
+        AutoBtn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
+        AutoBtn.Text = "AUTO COLLECT: ON"
+    else
+        AutoBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        AutoBtn.Text = "AUTO COLLECT: OFF"
+        StatusLabel.Text = "Status: Idle"
+    end
+end)
+
+SingleBtn.MouseButton1Click:Connect(function()
+    processNearestItem(StatusLabel)
+end)
+
+ToggleInfRangeBtn.MouseButton1Click:Connect(function()
+    isInfRangeActive = not isInfRangeActive
+    if isInfRangeActive then
+        ToggleInfRangeBtn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
+        ToggleInfRangeBtn.Text = "INF PROXIMITY RANGE: ON"
+    else
+        ToggleInfRangeBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        ToggleInfRangeBtn.Text = "INF PROXIMITY RANGE: OFF"
+    end
+end)
+
+ToggleNoclipBtn.MouseButton1Click:Connect(function()
+    if not isNoclipActive then
+        noclip()
+        ToggleNoclipBtn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
+        ToggleNoclipBtn.Text = "NOCLIP: ON"
+    else
+        clip()
+        ToggleNoclipBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+        ToggleNoclipBtn.Text = "NOCLIP: OFF"
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.F then
+        processNearestItem(StatusLabel)
+    end
+end)
+
+--------------------------------------------------------------------------------
+-- FITUR BACKGROUND LOOP (INSTANT INTERACT, INF RANGE, ANTI-AFK)
+--------------------------------------------------------------------------------
+
+-- Instant Interact (Auto-ON)
+local ProximityPromptService = game:GetService("ProximityPromptService")
+ProximityPromptService.PromptShown:Connect(function(prompt)
+    prompt.HoldDuration = 0
+end)
+
+-- Infinity Range Loop
+task.spawn(function()
+    while true do
+        if isInfRangeActive then
+            for _, prompt in ipairs(workspace:GetDescendants()) do
+                if prompt:IsA("ProximityPrompt") then
+                    prompt.MaxActivationDistance = math.huge
+                    prompt.RequiresLineOfSight = false
+                end
+            end
+        end
+        task.wait(1)
+    end
+end)
+
+-- Anti-AFK Handler
+LocalPlayer.Idled:Connect(function()
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new(0, 0))
+    end)
+end)
+
+--------------------------------------------------------------------------------
+-- MAIN LOOPS
+--------------------------------------------------------------------------------
+
+-- Task Loop Auto Farm Item Collector
+task.spawn(function()
+    while true do
+        if autoFarmActive then
+            processNearestItem(StatusLabel)
+        end
+        task.wait(0.3)
+    end
+end)
+
+-- Main RenderStepped Loop (World Refresh & Random Explore)
+RunService.RenderStepped:Connect(function()
+    if isFlushActive then
+        pcall(function()
+            local remote = ReplicatedStorage:FindFirstChild("RequestWorldFlush")
+            if remote then
+                remote:FireServer()
+            end
+        end)
+    end
+
+    if not isExploreActive then return end
+    
+    local character = LocalPlayer.Character
+    if not character then return end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    
+    if humanoid and rootPart and humanoid.Health > 0 then
+        local customSpeed = tonumber(SpeedBox.Text)
+        if customSpeed and humanoid.WalkSpeed ~= customSpeed then
+            humanoid.WalkSpeed = customSpeed
+        end
+
+        if not currentTargetPos then
+            currentTargetPos = getRandomSafePosition(rootPart.Position)
+            lastPosition = rootPart.Position
+            lastCheckTime = os.clock()
+        end
+
+        local currentPos = rootPart.Position
+
+        -- Deteksi Stuck
+        if lastPosition then
+            local movedDistance = (currentPos - lastPosition).Magnitude
+            if os.clock() - lastCheckTime >= 1.0 then
+                if movedDistance < 1 then
+                    currentTargetPos = getRandomSafePosition(currentPos)
+                end
+                lastPosition = currentPos
+                lastCheckTime = os.clock()
+            end
+        else
+            lastPosition = currentPos
+            lastCheckTime = os.clock()
+        end
+
+        -- Boundary Protection
+        if math.abs(currentPos.X) >= limitBoundary or math.abs(currentPos.Z) >= limitBoundary then
+            currentTargetPos = Vector3.new(0, currentPos.Y, 0)
+        end
+
+        local flatCurrent = Vector3.new(currentPos.X, 0, currentPos.Z)
+        local flatTarget = Vector3.new(currentTargetPos.X, 0, currentTargetPos.Z)
+        local distance = (flatTarget - flatCurrent).Magnitude
+
+        if distance < 8 then
+            currentTargetPos = getRandomSafePosition(currentPos)
+        end
+
+        humanoid:MoveTo(currentTargetPos)
+    end
+end)
